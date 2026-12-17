@@ -3,8 +3,9 @@
 from collections.abc import AsyncIterator, Generator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.api.router import api_router
@@ -17,6 +18,62 @@ from app.db.session import (
     init_db,
 )
 from app.db.session import engine as default_engine
+from app.db.validators import TranscriptValidationError
+from app.engine.types import (
+    HGVSParseError,
+    HGVSValidationError,
+    OutOfBoundsError,
+    ReferenceMismatchError,
+)
+from app.schemas.errors import ErrorResponse
+from app.services.exceptions import DuplicateResourceError, ResourceNotFoundError
+
+
+def _register_exception_handlers(app: FastAPI) -> None:
+    """Register global JSON error handlers for domain, validation, 404, and 409 exceptions."""
+
+    def _hgvs_error_response(_request: Request, exc: HGVSValidationError) -> JSONResponse:
+        payload = ErrorResponse(code=exc.code, message=exc.message, details=exc.details)
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            content=payload.model_dump(),
+        )
+
+    app.add_exception_handler(HGVSParseError, _hgvs_error_response)
+    app.add_exception_handler(OutOfBoundsError, _hgvs_error_response)
+    app.add_exception_handler(ReferenceMismatchError, _hgvs_error_response)
+    app.add_exception_handler(HGVSValidationError, _hgvs_error_response)
+
+    @app.exception_handler(TranscriptValidationError)
+    def _transcript_validation_handler(
+        _request: Request,
+        exc: TranscriptValidationError,
+    ) -> JSONResponse:
+        payload = ErrorResponse(
+            code="TRANSCRIPT_VALIDATION_ERROR",
+            message=str(exc),
+            details={},
+        )
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            content=payload.model_dump(),
+        )
+
+    @app.exception_handler(ResourceNotFoundError)
+    def _not_found_handler(_request: Request, exc: ResourceNotFoundError) -> JSONResponse:
+        payload = ErrorResponse(code=exc.code, message=exc.message, details=exc.details)
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=payload.model_dump(),
+        )
+
+    @app.exception_handler(DuplicateResourceError)
+    def _conflict_handler(_request: Request, exc: DuplicateResourceError) -> JSONResponse:
+        payload = ErrorResponse(code=exc.code, message=exc.message, details=exc.details)
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=payload.model_dump(),
+        )
 
 
 def create_app(
@@ -72,7 +129,9 @@ def create_app(
     if settings is not None:
         app.dependency_overrides[get_settings] = lambda: app_settings
 
-    # Expose GET /health at root and under /api/v1/health.
+    _register_exception_handlers(app)
+
+    # Expose GET /health at root and all v1 routes under /api/v1.
     app.include_router(health_router)
     app.include_router(api_router)
 
