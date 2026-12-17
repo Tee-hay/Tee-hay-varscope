@@ -64,10 +64,59 @@ VarScope addresses this gap by combining a strictly specified, unit-tested biolo
 - Selenocysteine (Sec / `U`) recoding rules for in-frame `UGA` codons paired with SECIS-annotated reference transcripts.
 - Programmed ribosomal frameshift (`+1` / `-1`) site annotation and dual-frame translation simulation.
 
+## Quick Start (Local Development)
+
+Prerequisites: Python 3.12+ and Node.js 20+.
+
+### 1. Backend Setup, Database Seeding, and API Server
+
+```bash
+cd backend
+python3 -m venv .venv
+.venv/bin/pip install --upgrade pip
+.venv/bin/pip install -e ".[dev]"
+
+# Initialize SQLite (WAL mode, foreign keys ON) and seed 4 synthetic reference transcripts
+.venv/bin/python seed.py
+
+# Start the FastAPI server on http://127.0.0.1:8000
+.venv/bin/uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+To wipe local saved analyses and restore the 4 canonical synthetic transcripts at any time:
+
+```bash
+cd backend
+.venv/bin/python seed.py --reset
+```
+
+### 2. Frontend Setup and Workbench UI
+
+In a second terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173` in your browser. The Vite dev server automatically proxies `/api` and `/health` requests to `http://127.0.0.1:8000`, and Tab 1 includes 1-click seeded presets covering missense, 3'-shifted repeat deletion, frameshift NMD activation, 50-55 nt borderline PTC, single-exon escape, and start-proximal escape.
+
+### 3. Verification (Tests, Linting, and Typecheck)
+
+```bash
+# Backend unit and integration tests + ruff lint
+cd backend && .venv/bin/pytest -v && .venv/bin/ruff check .
+
+# Frontend strict TypeScript check and production build
+cd frontend && npm run build
+```
+
 ## Architecture and Documentation
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the complete repository layout, SQLite database schema, Phase 1 HGVS `c.` parsing grammar, translation and PTC rules, and NMD prediction specification.
 
 ## Project Status
 
-VarScope is currently in the initial architecture and specification review phase. Application source code will be implemented once the Phase 1 design in `ARCHITECTURE.md` is finalized.
+Phase 1 is complete (core HGVS `c.` parser, 3'-rule normalizer, translation/frameshift engine, EJC-based NMD predictor, FastAPI v1 REST API with SQLite persistence, and the 3-tab React + TypeScript workbench UI).
+
